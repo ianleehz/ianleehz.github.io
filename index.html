@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>校园洗衣机智能锁系统</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .status-idle { @apply bg-green-100 text-green-800; }
+    .status-washing { @apply bg-blue-100 text-blue-800; }
+    .status-waiting_pickup { @apply bg-yellow-100 text-yellow-800; }
+    .status-fault { @apply bg-red-100 text-red-800; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <div class="max-w-6xl mx-auto px-4 py-8">
+    <!-- 标题 -->
+    <header class="mb-8">
+      <h1 class="text-3xl font-bold text-gray-800">校园洗衣机智能锁系统</h1>
+      <p class="text-gray-500 mt-1">实时查看机器状态 · 刷卡/学号开锁 · 防止乱拿衣服</p>
+    </header>
+
+    <!-- 操作区 -->
+    <div class="bg-white rounded-xl shadow-sm p-6 mb-8">
+      <h2 class="text-lg font-semibold mb-4">操作面板</h2>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">学号 / 卡号</label>
+          <input id="studentId" type="text" placeholder="例如 2024001"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">姓名（首次使用填写）</label>
+          <input id="userName" type="text" placeholder="例如 张三"
+                 class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="flex items-end">
+          <button onclick="registerUser()"
+                  class="w-full bg-gray-800 text-white rounded-lg px-4 py-2 hover:bg-gray-700 transition">
+            注册 / 确认身份
+          </button>
+        </div>
+      </div>
+      <p id="userMsg" class="mt-3 text-sm text-gray-600"></p>
+    </div>
+
+    <!-- 机器列表 -->
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-lg font-semibold">洗衣机实时状态</h2>
+      <button onclick="loadMachines()"
+              class="text-sm text-blue-600 hover:text-blue-800">刷新</button>
+    </div>
+
+    <div id="machineList" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <!-- 动态加载 -->
+    </div>
+
+    <!-- 说明 -->
+    <div class="mt-10 text-sm text-gray-500 border-t pt-6">
+      <p class="font-medium text-gray-700 mb-2">使用说明（当前为模拟版）</p>
+      <ol class="list-decimal list-inside space-y-1">
+        <li>先输入学号和姓名，点击「注册 / 确认身份」</li>
+        <li>选择空闲机器，点击「开始使用」</li>
+        <li>只有当前使用者才能点击「开锁」打开门锁</li>
+        <li>取完衣服后点击「结束使用」释放机器</li>
+      </ol>
+    </div>
+  </div>
+
+  <script>
+    let currentStudentId = null;
+
+    async function registerUser() {
+      const studentId = document.getElementById('studentId').value.trim();
+      const name = document.getElementById('userName').value.trim();
+      if (!studentId || !name) {
+        document.getElementById('userMsg').textContent = '请填写学号和姓名';
+        return;
+      }
+      try {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ student_id: studentId, name })
+        });
+        const data = await res.json();
+        currentStudentId = data.student_id;
+        document.getElementById('userMsg').textContent = `已确认身份：${data.name}（${data.student_id}）`;
+        document.getElementById('userMsg').className = 'mt-3 text-sm text-green-600';
+      } catch (e) {
+        document.getElementById('userMsg').textContent = '注册失败，请检查网络';
+      }
+    }
+
+    function statusLabel(status) {
+      const map = {
+        idle: '空闲',
+        washing: '洗衣中',
+        waiting_pickup: '待取衣',
+        fault: '故障'
+      };
+      return map[status] || status;
+    }
+
+    function statusClass(status) {
+      return {
+        idle: 'bg-green-100 text-green-800',
+        washing: 'bg-blue-100 text-blue-800',
+        waiting_pickup: 'bg-yellow-100 text-yellow-800',
+        fault: 'bg-red-100 text-red-800'
+      }[status] || 'bg-gray-100 text-gray-800';
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+
+    async function loadMachines() {
+      const res = await fetch('/api/machines');
+      const machines = await res.json();
+      const container = document.getElementById('machineList');
+      container.innerHTML = '';
+
+      machines.forEach(m => {
+        const card = document.createElement('div');
+        card.className = 'bg-white rounded-xl shadow-sm p-5 border border-gray-100';
+        card.innerHTML = `
+          <div class="flex justify-between items-start mb-3">
+            <div>
+              <h3 class="font-semibold text-gray-800">${m.name}</h3>
+              <p class="text-xs text-gray-500">${m.location || ''}</p>
+            </div>
+            <span class="text-xs font-medium px-2.5 py-1 rounded-full ${statusClass(m.status)}">
+              ${statusLabel(m.status)}
+            </span>
+          </div>
+          <div class="text-sm text-gray-600 space-y-1 mb-4">
+            <p>使用者：${m.current_user_name || '无'}</p>
+            <p>门锁：${m.is_locked ? '🔒 已锁' : '🔓 已开'}</p>
+            <p>开始：${formatTime(m.start_time)}</p>
+            <p>预计结束：${formatTime(m.estimated_end)}</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${m.status === 'idle' ? `
+              <button onclick="startWash(${m.id})"
+                      class="text-sm bg-blue-600 text-white px-3 py-1.5 rounded-lg hover:bg-blue-700">
+                开始使用
+              </button>` : ''}
+            ${(m.status === 'washing' || m.status === 'waiting_pickup') ? `
+              <button onclick="unlock(${m.id})"
+                      class="text-sm bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700">
+                开锁
+              </button>
+              <button onclick="finish(${m.id})"
+                      class="text-sm bg-gray-600 text-white px-3 py-1.5 rounded-lg hover:bg-gray-700">
+                结束使用
+              </button>` : ''}
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    async function startWash(machineId) {
+      if (!currentStudentId) {
+        alert('请先注册/确认身份');
+        return;
+      }
+      const res = await fetch(`/api/machines/${machineId}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: currentStudentId, duration_minutes: 40 })
+      });
+      const data = await res.json();
+      alert(data.message || data.detail);
+      loadMachines();
+    }
+
+    async function unlock(machineId) {
+      if (!currentStudentId) {
+        alert('请先注册/确认身份');
+        return;
+      }
+      const res = await fetch(`/api/machines/${machineId}/unlock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: currentStudentId })
+      });
+      const data = await res.json();
+      alert(data.message);
+      loadMachines();
+    }
+
+    async function finish(machineId) {
+      if (!currentStudentId) {
+        alert('请先注册/确认身份');
+        return;
+      }
+      const res = await fetch(`/api/machines/${machineId}/finish`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ student_id: currentStudentId })
+      });
+      const data = await res.json();
+      alert(data.message);
+      loadMachines();
+    }
+
+    // 初始加载 + 每 10 秒自动刷新
+    loadMachines();
+    setInterval(loadMachines, 10000);
+  </script>
+</body>
+</html>
