@@ -1,69 +1,64 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title> f1中国站今日迎来冲刺赛与排位赛- 八零四班会</title>
-    <style>
-        /* 复制原有全部样式 */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: '微软雅黑', sans-serif;
-        }
-        
-        /* 新增文章页样式 */
-        .article-container {
-            max-width: 800px;
-            margin: 2rem auto;
-            padding: 2rem;
-            background:white;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-        }
+from sqlalchemy import create_engine, Column, Integer, String, DateTime, ForeignKey, Boolean
+from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+from datetime import datetime
 
-        .article-header {
-            border-bottom: 2px solid #3f51b5;
-            padding-bottom: 1rem;
-            margin-bottom: 2rem;
-        }
+SQLALCHEMY_DATABASE_URL = "sqlite:///./washer.db"
 
-        .article-content {
-            line-height: auto;
-            font-size: 1.1rem;
-            color: #444;
-        }
+engine = create_engine(
+    SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False}
+)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
 
-        .article-image {
-            width: 100%;
-            height: auto;
-            object-fit: cover;
-            margin: 2rem 0;
-        }
-    </style>
-</head>
-<body>
-    
-    
-   
 
-    <div class="article-container">
-        <div class="article-header">
-            <h1>我们，即将迎来上线！！！！</h1>
-            <p style="color: #666;">发布日期：2025年3月24日</p>
-        </div>
-   
-        
-        <img src="https://i0.hdslb.com/bfs/new_dyn/e7c94f48263e1eafc27940cdde2f59c8296086460.png@1052w_!web-dynamic.avif"alt="文章配图" class="article-image"
+class User(Base):
+    __tablename__ = "users"
 
-        <div class="article-content">
-            <p>期待你的到来</p>
-            <!-- 添加详细文章内容 -->
-            <p>welcome back to the website.</p>
-        </div>
-    </div>
+    id = Column(Integer, primary_key=True, index=True)
+    student_id = Column(String, unique=True, index=True, nullable=False)  # 学号 / 卡号
+    name = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
-    <!-- 保持原有页脚 -->
-    <footer>...</footer>
-</body>
-</html>        
+    sessions = relationship("WashSession", back_populates="user")
+
+
+class Machine(Base):
+    __tablename__ = "machines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)           # 例如 "3号楼-2楼-01"
+    location = Column(String, nullable=True)
+    status = Column(String, default="idle")         # idle / washing / waiting_pickup / fault
+    current_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    start_time = Column(DateTime, nullable=True)
+    estimated_end = Column(DateTime, nullable=True)
+    is_locked = Column(Boolean, default=True)       # 门锁状态
+
+    current_user = relationship("User")
+    sessions = relationship("WashSession", back_populates="machine")
+
+
+class WashSession(Base):
+    __tablename__ = "wash_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    machine_id = Column(Integer, ForeignKey("machines.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    start_time = Column(DateTime, default=datetime.utcnow)
+    end_time = Column(DateTime, nullable=True)
+    unlock_count = Column(Integer, default=0)
+
+    machine = relationship("Machine", back_populates="sessions")
+    user = relationship("User", back_populates="sessions")
+
+
+def init_db():
+    Base.metadata.create_all(bind=engine)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
